@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fraud Tracker">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="format-detection" content="telephone=yes">
+<meta name="robots" content="noindex, nofollow">
+<title>Credit Fraud Cleanup Tracker</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#667085; --line:#e4e7ec; --navy:#1f3a5f; --green:#1b7f3a; --red:#a12a2a; --amber:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; background:var(--bg); color:var(--ink); line-height:1.45; }
+  header { background:var(--navy); color:#fff; padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 14px calc(16px + env(safe-area-inset-left)); position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:20px; }
+  header .sub { opacity:.85; font-size:13px; margin-top:4px; }
+  main { max-width:760px; margin:0 auto; padding:14px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+  html { -webkit-text-size-adjust:100%; }
+  body { -webkit-tap-highlight-color: transparent; }
+  .bar { height:10px; background:#d0d5dd; border-radius:6px; overflow:hidden; margin-top:10px; }
+  .bar > div { height:100%; background:#4ade80; width:0; transition:width .3s; }
+  .warn { background:#fff4e5; border:1px solid #f5c26b; color:#5c3d00; border-radius:10px; padding:10px 12px; font-size:13.5px; margin-bottom:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  h2 { font-size:15px; margin:4px 0 8px; color:var(--navy); }
+  .task { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .task:first-of-type { border-top:none; }
+  .task input[type=checkbox] { width:28px; height:28px; margin-top:2px; flex:none; accent-color: var(--green); }
+  .task .t { font-weight:600; font-size:16px; }
+  .task.done .t { text-decoration:line-through; color:var(--mute); }
+  .task .d { font-size:15px; color:#344054; margin-top:3px; }
+  .task .meta { font-size:12px; color:var(--green); margin-top:3px; }
+  .task .addnote { font-size:14px; color:var(--navy); background:none; border:none; padding:10px 0 4px; min-height:44px; cursor:pointer; text-decoration:underline; }
+  .tnotes { margin-top:6px; }
+  .note { font-size:13px; background:#f2f4f7; border-radius:8px; padding:7px 9px; margin-top:6px; white-space:pre-wrap; }
+  .note .who { font-weight:600; font-size:12px; color:var(--mute); }
+  .note.question { background:#eef4ff; border:1px solid #c7d7fe; }
+  .note.system { background:#f9fafb; border:1px dashed var(--line); }
+  textarea { width:100%; min-height:90px; border:1px solid #d0d5dd; border-radius:10px; padding:10px; font:inherit; font-size:16px; -webkit-appearance:none; }
+  button.primary { background:var(--navy); color:#fff; border:none; border-radius:10px; padding:12px 18px; min-height:44px; width:100%; font-weight:600; font-size:16px; -webkit-appearance:none; margin-top:6px; cursor:pointer; }
+  .err { color:var(--red); font-weight:600; }
+  .muted { color:var(--mute); font-size:12.5px; }
+  .hidden { display:none; }
+  @media (min-width:700px){ button.primary{ width:auto; } }
+  a { color:var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Credit Fraud Cleanup Tracker</h1>
+  <div class="sub" id="sub">Loading...</div>
+  <div class="bar"><div id="prog"></div></div>
+</header>
+<main>
+  <div id="err" class="card err hidden"></div>
+  <div id="app" class="hidden">
+    <div class="warn"><b>Never type</b> your Social Security number, full card or account numbers, or passwords here. Names, dates, claim numbers, and what people told you are perfect.</div>
+    <div id="questions"></div>
+    <div id="phases"></div>
+    <div class="card">
+      <h2>Add an update</h2>
+      <textarea id="gnote" placeholder="What happened? Who did you talk to? What did they say? What are you stuck on?"></textarea>
+      <button class="primary" id="gsave">Save update</button>
+    </div>
+    <div class="card">
+      <h2>All updates</h2>
+      <div id="allnotes"></div>
+    </div>
+    <p class="muted">Shared with Brandon, Dad, and Mom. Claude reads these updates daily, adjusts the plan, and emails reminders.</p>
+  </div>
+</main>
+<script>
+const API = "https://pgldzfhatnpgucybobva.supabase.co/functions/v1/bt-api";
+function getKey() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  let k = h.get("k");
+  try { if (k) localStorage.setItem("bt_k", k); else k = localStorage.getItem("bt_k"); } catch (e) {}
+  return k;
+}
+const K = getKey();
+let S = null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const linkify = s => esc(s).replace(/\b(1-\d{3}-\d{3}-\d{4})\b/g, m => `<a href="tel:${m.replace(/-/g,"")}">${m}</a>`).replace(/\b(capitalone\.com|IdentityTheft\.gov|annualcreditreport\.com|phoenix\.gov\/police)\b/gi, m => `<a href="https://${m.toLowerCase().startsWith("identitytheft")?"www.identitytheft.gov":m}" target="_blank" rel="noopener">${m}</a>`);
+const fmt = d => new Date(d).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+
+async function call(method, body) {
+  const r = await fetch(method === "GET" ? API + "?k=" + encodeURIComponent(K) : API, {
+    method, headers: {"content-type":"application/json"},
+    body: method === "GET" ? undefined : JSON.stringify({ k: K, ...body })
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "Request failed");
+  return j;
+}
+function showErr(m) { const e = document.getElementById("err"); e.textContent = m; e.classList.remove("hidden"); }
+
+function noteHTML(n) {
+  return `<div class="note ${esc(n.kind)}"><div class="who">${esc(n.author)} · ${fmt(n.created_at)}${n.kind==="question"?" · QUESTION":""}</div>${esc(n.body)}</div>`;
+}
+function render() {
+  const { tasks, notes, me } = S;
+  const done = tasks.filter(t => t.done).length;
+  document.getElementById("sub").textContent = `Hi ${me.name}. ${done} of ${tasks.length} steps done.`;
+  document.getElementById("prog").style.width = (tasks.length ? Math.round(100*done/tasks.length) : 0) + "%";
+  const qs = notes.filter(n => n.kind === "question" && !notes.some(a => a.kind === "answer" && a.task_id === n.task_id && new Date(a.created_at) > new Date(n.created_at)));
+  document.getElementById("questions").innerHTML = qs.length ? `<div class="card"><h2>Questions for Brandon</h2>${qs.map(noteHTML).join("")}<p class="muted">Answer by adding an update below.</p></div>` : "";
+  const phases = {};
+  tasks.forEach(t => { (phases[t.phase] ||= { name: t.phase_name, items: [] }).items.push(t); });
+  document.getElementById("phases").innerHTML = Object.keys(phases).sort((a,b)=>a-b).map(p => {
+    const ph = phases[p];
+    return `<div class="card"><h2>Step ${p}: ${esc(ph.name)}</h2>` + ph.items.map(t => {
+      const tn = notes.filter(n => n.task_id === t.id);
+      return `<div class="task ${t.done?"done":""}">
+        <input type="checkbox" data-id="${t.id}" ${t.done?"checked":""} aria-label="Mark done">
+        <div style="flex:1">
+          <div class="t">${esc(t.title)}</div>
+          <div class="d">${linkify(t.detail)}</div>
+          ${t.done ? `<div class="meta">Done by ${esc(t.done_by)} · ${fmt(t.done_at)}</div>` : ""}
+          <div class="tnotes">${tn.map(noteHTML).join("")}</div>
+          <button class="addnote" data-note="${t.id}">Add a note to this step</button>
+          <div class="hidden" id="nb${t.id}"><textarea id="nt${t.id}" placeholder="Notes for this step"></textarea><button class="primary" data-save="${t.id}">Save note</button></div>
+        </div></div>`;
+    }).join("") + `</div>`;
+  }).join("");
+  document.getElementById("allnotes").innerHTML = notes.length ? notes.map(n => {
+    const t = tasks.find(x => x.id === n.task_id);
+    return (t ? `<div class="muted" style="margin-top:8px">On: ${esc(t.title)}</div>` : "") + noteHTML(n);
+  }).join("") : `<p class="muted">No updates yet.</p>`;
+}
+document.addEventListener("change", async e => {
+  if (e.target.matches("input[type=checkbox][data-id]")) {
+    try { S = await call("POST", { action:"toggle", task_id: e.target.dataset.id, done: e.target.checked }); render(); }
+    catch (x) { showErr(x.message); }
+  }
+});
+document.addEventListener("click", async e => {
+  const n = e.target.dataset.note, s = e.target.dataset.save;
+  if (n) document.getElementById("nb"+n).classList.toggle("hidden");
+  if (s) {
+    const v = document.getElementById("nt"+s).value.trim(); if (!v) return;
+    e.target.disabled = true;
+    try { S = await call("POST", { action:"note", task_id: s, body: v }); render(); } catch (x) { showErr(x.message); }
+  }
+  if (e.target.id === "gsave") {
+    const v = document.getElementById("gnote").value.trim(); if (!v) return;
+    e.target.disabled = true;
+    try { S = await call("POST", { action:"note", body: v }); document.getElementById("gnote").value=""; render(); } catch (x) { showErr(x.message); }
+    e.target.disabled = false;
+  }
+});
+(async () => {
+  if (!K) { document.getElementById("sub").textContent = ""; return showErr("Open this page from the personal link in your email."); }
+  try { S = await call("GET"); document.getElementById("app").classList.remove("hidden"); render(); }
+  catch (x) { document.getElementById("sub").textContent = ""; showErr(x.message === "Invalid or missing access link" ? "This link is not valid. Use the personal link from your email." : x.message); }
+})();
+</script>
+</body>
+</html>
